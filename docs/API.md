@@ -23,7 +23,7 @@
 
 ### `GET /extension/api/v1/sources/{source}`
 
-`source` 只能是 `adguard`、`uptime_kuma`、`qts`、`qurouter`。其中 `qurouter` 在 v1 是從 Kuma heartbeat 投影的 view，不是直接登入路由器。不得接受任意 hostname 或 upstream URL。
+`source` 只能是 `adguard`、`uptime_kuma`、`qts`、`qurouter`。`qurouter` 預設從 Kuma heartbeat 投影；啟用獨立 SSH collector 後可附加唯讀路由器摘要。不得接受任意 upstream URL 或 SSH command。
 
 ### `POST /extension/api/v1/refresh/{source}`
 
@@ -61,6 +61,14 @@
 有 2FA 的帳號需要部署環境提供短期 security code 或改用專用唯讀帳號；Extension 不保存可繞過 2FA 的 token。
 
 ## QuRouter upstream（未來選用，不屬於 v1）
+
+### 唯讀 SSH collector
+
+`collectors/qurouterssh` 提供可獨立整合的 Go package。只接受 SSH 私鑰認證，預設要求 known_hosts 驗證。Collector 執行固定的 `uptime`、`free`、`/sbin/ip -br link`、`/usr/bin/iw dev`、`/sbin/ss -H -lntu`、`df -kP` 與 `findmnt` 查詢，不接受呼叫端傳入命令。每次收集設有總逾時，單一命令輸出上限 256 KiB。
+
+已在 QHora-301W SSH shell 驗證主要命令。`admin` 可讀介面、Wi-Fi 頻道、listener 與一般資源資訊，`iptables` 讀取遭拒。因此不輸出防火牆資料，也不宣稱其具完整健康檢查能力。QHora SSH 需另建唯讀 key account，部署時不得把交談中提供的臨時密碼寫入設定。
+
+設定範例中的 `qurouter.ssh` 預設停用。正式 runtime 尚未建立，本 package 需由 scheduler 呼叫 `Collect(ctx)` 並接入既有 snapshot cache；v1 Kuma-only 行為保持預設。
 
 Base URL 範例：`http://router.example/miro/api`。
 

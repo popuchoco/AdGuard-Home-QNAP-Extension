@@ -42,3 +42,11 @@ qurouter:
   ping_monitor_name: "QHora Ping"
   web_monitor_name: "QuRouter Web"
   management_url: "http://router.example"
+  ssh:
+    enabled: false
+    host: "192.168.100.1"
+    port: 22200
+    user: "monitor"
+    identity_file: "/run/secrets/qhora_ssh_key"
+    known_hosts_file: "/run/secrets/qhora_known_hosts"
+    timeout: "8s"
