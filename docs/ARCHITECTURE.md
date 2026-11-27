@@ -1,78 +1,47 @@
-# Architecture
+# 架構
 
-## 目標
+## 執行模型
 
-Extension 是一個由單一 ARMv7 Go binary 提供的 read-only dashboard。它不取代 AdGuard Home、Uptime Kuma、QTS 或 QuRouter 的管理頁，也不把其中一套 API 假裝成另一套。核心目標是在資源有限的 NAS 上，用可預測的 CPU、RAM、I/O 與連線數提供足以判斷狀態的摘要。
+Extension 是單一 Go 程式，使用 `embed` 將 HTML、CSS、JavaScript 打包。瀏覽器只呼叫 Bridge，不接觸來源服務的密碼。Bridge 以背景 worker 定期更新四種快照，API handler 從記憶體快取回應，避免頁面請求同步等待慢速 NAS 或路由器。
 
-## 元件
+```mermaid
+flowchart LR
+  B[Browser] -->|Bearer token| API[Go Bridge]
+  API --> C[(Memory cache)]
+  W[Bounded workers] --> A[AdGuard collector]
+  W --> U[Uptime Kuma collector]
+  W --> Q[QTS CGI and optional SSH]
+  W --> R[QuRouter Kuma projection and optional SSH]
+  A --> AG[AdGuard Home]
+  U --> UK[Uptime Kuma status page API]
+  Q --> NAS[QTS]
+  R --> QR[QuRouter]
+  A --> C
+  U --> C
+  Q --> C
+  R --> C
+```
 
-### Embedded static UI
+## 快取與失敗處理
 
-透過 Go `embed` 與 API 放在同一個 binary，只讀取同源 JSON，不知道任何上游帳密。UI 顯示來源、觀測時間、資料年齡與限制；單一來源故障不會清空其他卡片。
-
-### Go API
-
-負責 schema、authentication boundary、cache 與 refresh coordination。API handler 不直接同步查詢上游；它讀取 snapshot，因此 response latency 不依賴 NAS 當下速度。整個 process 必須能在 48 MB container limit 下運行。
-
-### Collectors
-
-AdGuard、Uptime Kuma 與 QTS collector 各自擁有 timeout、TTL、backoff 與 circuit state。QuRouter v1 不直接登入，而是重用 Kuma 的 QHora Ping／Web heartbeat。Collector 只能呼叫 source-specific allowlist，不能接受使用者提供 URL。
-
-### Snapshot cache
-
-每個來源保存最後成功資料、最後嘗試時間、錯誤與 schema version。失敗時保留 last-known-good 並標示 `stale`，不以空物件覆蓋。
-
-## 資源控制
-
-- 固定 worker 數：正常情況三個 source 最多各一個 request chain。
-- Single-flight：同一來源 refresh 期間的新請求共用結果。
-- TTL tiering：slow storage probe 不跟 fast DNS status 同頻率。
-- Adaptive interval：RAID 只有在 recovery/resync 時提高頻率。
-- Payload cap：events、clients、query log 都限制筆數與 bytes。
-- Streaming decode：避免先保留一份 response bytes 再建立完整 DOM；XML parser 必須有 size limit。
-- No time-series database：Extension 只保留短期 snapshot；長期歷史交給 Prometheus、InfluxDB 或外部監控。
-- No query-log replication：只讀聚合 stats，避免複製 AdGuard Home 大量明細。
-- Hard memory budget：Container/QPKG 目標常態 10–30 MB，上限 48 MB。
-- One binary：前端、API 與 scheduler 不拆成 Node frontend 加 backend 兩個 runtime。
+- 每個來源各自收集，避免某一服務異常拖慢其他來源。
+- single-flight 避免同一來源重複刷新；手動刷新有 cooldown。
+- 來源失敗時，在最大 stale 年齡內保留最後成功快照並標示 `stale`；超過期限則標示 `unavailable`。
+- 上游請求有逾時與 response size 上限。日誌和 API 錯誤不回傳密碼、token、SID 或完整上游回應。
+- AdGuard 狀態與統計、Kuma heartbeat、QTS 系統和儲存、SSH RAID 探測使用各自的快取週期。
 
 ## QTS collector
 
-QTS collector 先登入取得 SID，批次完成 CGI reads，再依有效期短暫重用。資料分層：
+CGI collector 取得短期 `authSid` 後，只呼叫設定好的系統資訊、Volume 與 SMART 唯讀 endpoint，完成後登出。輸出保留 Volume 原始狀態碼；SMART 僅提供摘要與溫度，不輸出完整 attributes 或磁碟識別資訊。
 
-1. system：model、firmware、uptime、CPU、memory、temperature。
-2. storage summary：volume、bay、top-level SMART health。
-3. deep read-only probes：`/proc/mdstat`、固定 QPKG metadata。
+可選 SSH fallback 僅執行固定的 `uptime`、`free`、`df -kP`、`cat /proc/mdstat`。它可補充 RAID 原始摘要，並不提供 QPKG、Volume 或 SMART collector。QPKG 尚未實作，2FA 登入尚未支援。未知韌體狀態碼不轉譯為健康結論。
 
-已知限制必須保留在輸出：固定 volume index coverage、unknown status code、SMART attributes unavailable、QNAP 128-wide md bitmap。SSH 只允許固定 argv，不允許 shell、任意 path 或任意 package。
+## Uptime Kuma 與 QuRouter
 
-## Uptime Kuma collector
+Uptime Kuma 使用狀態頁資料與 heartbeat API，不使用管理 Socket.IO，也不建立或修改 monitors。QuRouter 預設是 Kuma 中 QHora Ping、QuRouter Web 的可用性投影；啟用選用 SSH collector 後，才會附加路由器資源摘要。
 
-讀取既有 Status Page config 與 heartbeat，呈現 QHora Ping、QuRouter Web、QTS、AdGuard DNS／Web 的可用性與延遲。這讓 Extension 不必重複開 Ping、HTTP 與 DNS probes，也保留 Kuma 的歷史及 Telegram 通知。
+QuRouter SSH 只接受 key authentication 並驗證 pinned `known_hosts`，執行固定命令，不接受呼叫端傳入 shell。沒有實作 QuRouter HTTP 管理 API 登入或設定操作。
 
-## QuRouter boundary
+## 部署邊界
 
-原始 v1 不包含直接 QuRouter collector。它只讀取 Kuma 已測得的路由器存活結果，並提供管理頁連結。
-
-深度 QuRouter collector 是後續選用功能；若實作，必須是完全獨立的 auth state machine：
-
-1. 以 `force=false` 登入。
-2. 若取得 token，依 action allowlist 查詢。
-3. 在 `finally` logout。
-4. 若裝置回報 existing session 且沒有 token，停止查詢，回報 `busy_active_session`。
-
-Clients 與 events 是較昂貴資料，只能 opt-in、使用較長 TTL、限制筆數，且可設定成僅手動 refresh。QuRouter token 不進入共享 QTS cache。
-
-## Failure model
-
-| 情況 | 行為 |
-|---|---|
-| 上游 timeout | 回傳 last-known-good + `stale`，並 exponential backoff |
-| 認證失敗 | `unavailable`，不無限重試，不洩漏 response body |
-| Parser 未知格式 | `indeterminate` + raw status code/fixture request |
-| QuRouter active session | `busy_active_session`，不 force login |
-| Bridge cold start | 各來源 `unavailable`，collector 非同步暖機 |
-| 單一來源 circuit open | 其他來源持續更新 |
-
-## Deployment boundary
-
-Bridge 應與 AdGuard Home 位於同一 NAS 或受信任管理網段，但使用獨立 process/container。Reverse proxy 負責 TLS 與登入入口；Bridge 仍需驗證 forwarded identity 或專用 API token，不能只因為位於 LAN 就完全公開。
+建議只在可信任的 LAN／Tailscale 網路提供 Bridge，並在需要時由 TLS reverse proxy 終止 TLS。Docker 範例限制記憶體、使用唯讀檔案系統、移除 capabilities，並以 secrets 掛載密碼與 token。SSH 私鑰及 known_hosts 也以唯讀掛載方式提供。

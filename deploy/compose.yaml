@@ -1,0 +1,25 @@
+services:
+  adguardhome:
+    image: adguard/adguardhome:latest
+    container_name: adguardhome
+    restart: unless-stopped
+    mem_limit: 160m
+    volumes:
+      - ./adguard/work:/opt/adguardhome/work
+      - ./adguard/conf:/opt/adguardhome/conf
+    ports:
+      - "192.168.100.121:53:53/tcp"
+      - "192.168.100.121:53:53/udp"
+      - "192.168.100.121:3005:80/tcp"
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      TZ: Asia/Taipei
+    volumes:
+      - ./uptime-kuma/data:/app/data
+    ports:
+      - "192.168.100.121:3001:3001/tcp"

@@ -20,7 +20,9 @@ def required(name):
 BASE = {"type": "http", "name": "", "url": "https://", "interval": 60,
         "retryInterval": 30, "maxretries": 2, "timeout": 10,
         "accepted_statuscodes": ["200-399"], "notificationIDList": {},
-        "active": True, "maxredirects": 10, "saveResponse": False}
+        "active": True, "maxredirects": 10, "saveResponse": False,
+        "conditions": [], "kafkaProducerBrokers": [],
+        "kafkaProducerSaslOptions": [], "rabbitmqNodes": []}
 
 
 def main():

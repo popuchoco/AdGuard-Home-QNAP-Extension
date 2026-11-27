@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#101820">
+  <title>家庭網路與 NAS 狀態</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至狀態摘要</a>
+  <header class="topbar">
+    <div><p class="eyebrow">PRIVATE INFRASTRUCTURE</p><h1>家庭網路與 NAS 狀態</h1></div>
+    <div class="top-actions"><span id="updated" class="muted" aria-live="polite">等待資料</span><button id="refresh" type="button">重新整理</button><button id="settings" class="quiet" type="button">存取設定</button></div>
+  </header>
+  <main id="main">
+    <section id="cards" class="cards" aria-label="來源狀態"></section>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="token-dialog" aria-labelledby="dialog-title">
+    <form method="dialog" id="token-form">
+      <p class="eyebrow">BRIDGE ACCESS</p><h2 id="dialog-title">存取設定</h2>
+      <label for="token">Bridge API Token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" spellcheck="false" required minlength="32" aria-describedby="token-help">
+      <p id="token-help" class="muted small">Token 僅保存在目前分頁的 session storage。允許使用密碼管理器與貼上。</p>
+      <div class="dialog-actions"><button class="quiet" value="cancel">取消</button><button id="save-token" value="save">儲存</button></div>
+    </form>
+  </dialog>
+  <script src="app.js" defer></script>
+</body>
+</html>

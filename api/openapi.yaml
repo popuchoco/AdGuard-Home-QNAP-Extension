@@ -2,6 +2,8 @@ openapi: 3.0.3
 info:
   title: AdGuard Home QNAP Extension Bridge API
   version: 0.1.0
+security:
+  - bearerAuth: []
 paths:
   /extension/api/v1/summary:
     get:
@@ -13,6 +15,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Summary"
+        "401": {description: Missing or invalid bearer token}
   /extension/api/v1/sources/{source}:
     get:
       summary: Return one cached source snapshot
@@ -32,6 +35,7 @@ paths:
                 $ref: "#/components/schemas/Snapshot"
         "404":
           description: Unknown source
+        "401": {description: Missing or invalid bearer token}
   /extension/api/v1/refresh/{source}:
     post:
       summary: Schedule a bounded source refresh
@@ -41,11 +45,16 @@ paths:
           required: true
           schema:
             type: string
-            enum: [adguard, uptime_kuma, qts]
+            enum: [adguard, uptime_kuma, qts, qurouter]
       responses:
         "202": {description: Refresh scheduled or already running}
         "429": {description: Source cooldown has not elapsed}
+        "401": {description: Missing or invalid bearer token}
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
   schemas:
     Snapshot:
       type: object

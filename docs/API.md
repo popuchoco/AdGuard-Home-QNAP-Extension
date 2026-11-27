@@ -1,17 +1,17 @@
-# API integration contract
+# API 與資料來源
 
 ## Extension API
 
-所有時間使用 UTC RFC 3339。`status` 是資料狀態，不是 HTTP status 的替代品。
+所有 API 回應都使用 UTC RFC 3339 時間戳，並設定 `Cache-Control: no-store`。除內嵌靜態頁面外，API 必須帶有 `Authorization: Bearer <token>`；token 從啟動時指定的 `auth.token_file` 讀取。前端只將 token 暫存在目前分頁的 `sessionStorage`。
 
 ### `GET /extension/api/v1/summary`
 
-一次回傳四個獨立 view；`qurouter` 由 `uptime_kuma` 的 monitor 結果投影：
+回傳四個來源的快照。來源狀態為 `ok`、`stale`、`unavailable` 或 `indeterminate`。
 
 ```json
 {
   "schema_version": 1,
-  "generated_at": "2026-11-04T00:00:00Z",
+  "generated_at": "2026-11-27T00:00:00Z",
   "sources": {
     "adguard": {"status": "ok", "observed_at": "...", "age_seconds": 5, "data": {}},
     "uptime_kuma": {"status": "ok", "observed_at": "...", "age_seconds": 15, "data": {}},
@@ -23,67 +23,52 @@
 
 ### `GET /extension/api/v1/sources/{source}`
 
-`source` 只能是 `adguard`、`uptime_kuma`、`qts`、`qurouter`。`qurouter` 預設從 Kuma heartbeat 投影；啟用獨立 SSH collector 後可附加唯讀路由器摘要。不得接受任意 upstream URL 或 SSH command。
+`source` 僅接受 `adguard`、`uptime_kuma`、`qts`、`qurouter`。不接受呼叫者提供的上游 URL 或 SSH 命令。
 
 ### `POST /extension/api/v1/refresh/{source}`
 
-排程 refresh，回傳 `202 Accepted`。若已在執行則回傳相同 job；若 cooldown 尚未結束，回傳 `429` 與 `Retry-After`。
+要求背景刷新，接受後回傳 `202 Accepted`。來源正在刷新時會合併為 single-flight；冷卻時間內回傳 `429` 與 `Retry-After`。
 
-## AdGuard Home upstream
+## AdGuard Home
 
-| 用途 | Endpoint | 正規化輸出 |
-|---|---|---|
-| DNS service | `GET /control/status` | running、protection、version、addresses |
-| rolling statistics | `GET /control/stats` | queries、blocked、avg processing time |
-
-使用官方 HTTP API 的 Basic Auth。Bridge 不代理任意 `/control/*` endpoint，也不長期保存 query log 明細。
-
-## Uptime Kuma upstream
-
-| 用途 | Endpoint | 正規化輸出 |
-|---|---|---|
-| Status Page groups | `GET /api/status-page/{slug}` | 網路／NAS／服務與 monitor metadata |
-| recent heartbeat | `GET /api/status-page/heartbeat/{slug}` | UP/DOWN/pending、延遲與最近檢查 |
-
-第一版不使用管理 Socket.IO API，也不修改 monitor；只讀公開於私人 Tailscale 網路的 Status Page API。
-
-## QTS upstream
-
-| 用途 | Endpoint/Probe | 備註 |
-|---|---|---|
-| authentication | `/cgi-bin/authLogin.cgi` | 取得短期 `authSid`，不回傳 UI |
-| system | `/cgi-bin/management/manaRequest.cgi?subfunc=sysinfo` | model、firmware、uptime、temperature |
-| volume | `/cgi-bin/disk/disk_manage.cgi?func=extra_get&extra_vol_index=1` | coverage 必須標記 unverified |
-| SMART summary | `/cgi-bin/disk/qsmart.cgi?func=all_hd_data` | top-level summary 不等同完整 attributes |
-| RAID | fixed SSH `cat /proc/mdstat` | QNAP 128-wide map 保留 unknown semantics |
-| QPKG | fixed `/sbin/getcfg` fields | Enable/Status 不代表 daemon/workload healthy |
-
-有 2FA 的帳號需要部署環境提供短期 security code 或改用專用唯讀帳號；Extension 不保存可繞過 2FA 的 token。
-
-## QuRouter upstream（未來選用，不屬於 v1）
-
-### 唯讀 SSH collector
-
-`collectors/qurouterssh` 提供可獨立整合的 Go package。只接受 SSH 私鑰認證，預設要求 known_hosts 驗證。Collector 執行固定的 `uptime`、`free`、`/sbin/ip -br link`、`/usr/bin/iw dev`、`/sbin/ss -H -lntu`、`df -kP` 與 `findmnt` 查詢，不接受呼叫端傳入命令。每次收集設有總逾時，單一命令輸出上限 256 KiB。
-
-已在 QHora-301W SSH shell 驗證主要命令。`admin` 可讀介面、Wi-Fi 頻道、listener 與一般資源資訊，`iptables` 讀取遭拒。因此不輸出防火牆資料，也不宣稱其具完整健康檢查能力。QHora SSH 需另建唯讀 key account，部署時不得把交談中提供的臨時密碼寫入設定。
-
-設定範例中的 `qurouter.ssh` 預設停用。正式 runtime 尚未建立，本 package 需由 scheduler 呼叫 `Collect(ctx)` 並接入既有 snapshot cache；v1 Kuma-only 行為保持預設。
-
-Base URL 範例：`http://router.example/miro/api`。
-
-| 用途 | Endpoint |
+| Endpoint | 使用資料 |
 |---|---|
-| login | `POST /v1/login` |
-| overview | `GET /v1/debugmode/information` |
-| ports | `GET /v2/network/ports_status` |
-| WAN | `GET /v2/network/wan/status` |
-| clients | `GET /v2/clients` |
-| events | `GET /v2/eventlogs?limit=50` |
-| logout | `POST /v1/logout` |
+| `GET /control/status` | 防護狀態、版本、DNS 監聽位址 |
+| `GET /control/stats` | 查詢量、封鎖量、平均處理時間 |
 
-v1 不呼叫這些 endpoint；它使用 Kuma 的 QHora Ping 與 QuRouter Web monitor。若未來啟用深度模式，Login body 使用 `force=false`。成功後以 `Authorization: Bearer <token>` 查詢；不論成功或失敗都嘗試 logout。若回應表示已有 session 且未提供 token，不再查詢其他 endpoint。
+使用 HTTP Basic Auth。Bridge 不讀取查詢紀錄，也不變更任何 AdGuard 設定。
 
-## Redaction
+## Uptime Kuma
 
-Debug bundle 必須遮蔽：password、SID、Bearer token、NAS hostname、serial、LAN/WAN/Tailnet address、MAC、DNS server 與 client identity。一般 API 可依使用者權限顯示必要的區網資訊，但不得記錄 secrets。
+| Endpoint | 使用資料 |
+|---|---|
+| `GET /api/status-page/{slug}` | 頁面分組與 monitor metadata |
+| `GET /api/status-page/heartbeat/{slug}` | 最新 heartbeat 與狀態 |
+
+不使用管理用 Socket.IO API，不建立、修改或刪除 monitor。已設定的狀態頁須包含 QHora Ping、QuRouter Web、QTS、AdGuard DNS、AdGuard Web 五個 monitor。
+
+## QTS
+
+CGI collector 以 `POST /cgi-bin/authLogin.cgi` 登入，密碼以 Base64 放在表單內容，取得短期 `authSid` 後呼叫下列唯讀端點，最後登出。SID 不會回傳瀏覽器。
+
+| Endpoint | 使用資料 |
+|---|---|
+| `/cgi-bin/management/manaRequest.cgi?subfunc=sysinfo` | 機型、韌體、運作時間、CPU、記憶體、系統溫度 |
+| `/cgi-bin/disk/disk_manage.cgi?func=extra_get&extra_vol_index=1` | Volume 狀態碼與類型 |
+| `/cgi-bin/disk/qsmart.cgi?func=all_hd_data` | 磁碟 SMART 摘要及溫度 |
+
+Volume 原始狀態碼照實呈現，未知碼不推測健康狀態。SMART 只呈現摘要，不輸出完整 attributes、磁碟序號或廠牌型號。此版本**尚未收集 QPKG 狀態**，也不支援 QTS 2FA；遇到 2FA 或登入政策限制時，請停用 CGI collector 或使用明確允許的監控帳號。
+
+### QTS SSH fallback
+
+可選的 SSH collector 僅使用私鑰與 pinned `known_hosts`。命令固定為 `uptime`、`free`、`df -kP`、`cat /proc/mdstat`，不接受任意命令。它只提供資源、檔案系統與 RAID 原始文字摘要；不取代 QTS 的 Volume 或 SMART 資訊。請勿將交談中提供的臨時密碼寫入設定。
+
+## QuRouter / QHora
+
+預設從 Uptime Kuma 的 QHora Ping、QuRouter Web heartbeat 投影可用性。可選擇啟用 SSH collector，使用金鑰及 pinned `known_hosts` 執行固定唯讀命令：`uptime`、`free`、`/sbin/ip -br link`、`/usr/bin/iw dev`、`/sbin/ss -H -lntu`、`df -kP`、`findmnt`。不提供任意 shell，也不輸出防火牆規則；已知管理帳號無權讀取 `iptables`。
+
+目前未實作 QuRouter HTTP 管理 API 的登入流程。Kuma 方式只依賴狀態頁公開 API，不會操作第三方服務或變更 monitor。
+
+## 秘密與資料遮蔽
+
+API token、AdGuard 密碼、QTS 密碼及 SSH 私鑰應以唯讀 secret 檔案掛載。日誌不輸出密碼、token、SID 或完整上游回應。除非另有部署層保護，請勿將 Bridge 暴露至公網。

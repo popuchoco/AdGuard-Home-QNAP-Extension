@@ -1,3 +1,7 @@
 __pycache__/
 *.py[cod]
 .env
+deploy/.env
+deploy/extension/config.yaml
+deploy/secrets/*
+!deploy/secrets/.gitkeep

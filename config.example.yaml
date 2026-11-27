@@ -1,11 +1,13 @@
 listen: "127.0.0.1:8787"
 base_path: "/extension"
-resource_budget:
-  memory_limit_mb: 48
-  default_refresh: "60s"
+auth:
+  token_file: "/run/secrets/extension_token"
+timeouts:
+  request_header: "5s"
 cache:
   jitter_percent: 10
   stale_max_age: "30m"
+  refresh_cooldown: "15s"
   max_response_bytes: 1048576
 
 adguard:
@@ -28,6 +30,7 @@ qts:
   username: "monitor"
   password_file: "/run/secrets/qts_password"
   verify_tls: true
+  ca_file: "/run/secrets/qts_ca.crt"
   system_ttl: "30s"
   storage_ttl: "5m"
   raid_ttl: "60s"

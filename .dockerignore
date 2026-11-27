@@ -1,0 +1,9 @@
+.git
+.gitignore
+deploy/.env
+deploy/secrets/
+deploy/extension/config.yaml
+deploy/extension-armv7.tar
+**/*_test.go
+legacy/
+*.md

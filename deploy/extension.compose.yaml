@@ -1,0 +1,30 @@
+services:
+  extension:
+    image: adguard-home-qnap-extension:local
+    container_name: adguard-home-qnap-extension
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 48m
+    pids_limit: 32
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1m
+    ports:
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP in deploy/.env}:8787:8787"
+    volumes:
+      - ./extension/config.yaml:/etc/adguard-qnap-extension/config.yaml:ro
+    secrets:
+      - extension_token
+      - adguard_password
+      - qts_password
+
+secrets:
+  extension_token:
+    file: ./secrets/extension_token
+  adguard_password:
+    file: ./secrets/adguard_password
+  qts_password:
+    file: ./secrets/qts_password
